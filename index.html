@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#05060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Космический стрелок</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body {
+    width:100%; height:100%;
+    overflow:hidden;
+    background:#05060f;
+    touch-action:none;
+    overscroll-behavior:none;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#fff; }
+
+  #game { position:fixed; inset:0; }
+  canvas { position:absolute; inset:0; display:block; touch-action:none; }
+
+  .hidden { display:none !important; }
+
+  /* Верхняя панель */
+  #hud {
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:calc(env(safe-area-inset-top, 0px) + 10px) 14px 0;
+    pointer-events:none; z-index:5; gap:8px;
+  }
+  .hud-item {
+    font-weight:800; font-size:17px; letter-spacing:.5px;
+    text-shadow:0 1px 6px rgba(0,0,0,.7);
+    white-space:nowrap;
+  }
+  #livesEl { color:#ff5d73; font-size:19px; }
+
+  /* Кнопки управления */
+  #controls {
+    position:absolute; left:0; right:0;
+    bottom:calc(env(safe-area-inset-bottom, 0px) + 12px);
+    display:flex; justify-content:center; gap:10px; z-index:6;
+    padding:0 10px;
+  }
+  button {
+    pointer-events:auto;
+    font:inherit; font-weight:700; font-size:16px;
+    color:#fff; background:rgba(255,255,255,.12);
+    border:1px solid rgba(255,255,255,.18);
+    border-radius:14px;
+    min-height:52px; padding:10px 16px;
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+    cursor:pointer;
+  }
+  button:active { background:rgba(255,255,255,.28); }
+  button.big { font-size:20px; padding:14px 34px; }
+
+  /* Экраны-оверлеи */
+  .overlay {
+    position:absolute; inset:0; z-index:10;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:14px; text-align:center; padding:24px 20px; overflow-y:auto;
+    background:radial-gradient(ellipse at center, rgba(8,10,24,.55) 0%, rgba(3,4,10,.82) 100%);
+  }
+  .title {
+    font-size:clamp(30px, 9vw, 54px); font-weight:900; letter-spacing:3px; line-height:1.05;
+    background:linear-gradient(180deg,#dff6ff 0%, #53d7ff 45%, #2f6bff 100%);
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    text-shadow:0 0 26px rgba(83,215,255,.25);
+  }
+  .hint { max-width:340px; color:#c4d4e8; font-size:15px; line-height:1.5; }
+  .bigtext { font-size:22px; font-weight:800; }
+  #finalBest { color:#ffd75e; }
+  #startBest { color:#8fb6d8; font-size:15px; }
+  #modeSelect { display:grid; grid-template-columns:1fr 1fr; gap:10px; width:min(360px,100%); }
+  .mode-btn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
+  .mode-btn.sel { border-color:#53d7ff; background:rgba(83,215,255,.22); color:#eafaff; box-shadow:0 0 16px rgba(83,215,255,.35); }
+  .mode-name { font-size:15px; }
+  .mode-best { font-size:12px; font-weight:600; color:#8fb6d8; }
+  .hint.small { font-size:12px; color:#7f93ad; }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="cv"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="hud-item" id="scoreEl">СЧЁТ 0</div>
+    <div class="hud-item" id="levelEl">Ур. 1</div>
+    <div class="hud-item" id="timeEl">60</div>
+    <div class="hud-item" id="livesEl">♥♥♥</div>
+  </div>
+
+  <div id="controls" class="hidden">
+    <button id="soundBtn">🔊 Звук вкл</button>
+    <button id="pauseBtn">⏸ Пауза</button>
+    <button id="restartBtn">↺ Заново</button>
+  </div>
+
+  <div id="startScreen" class="overlay">
+    <h1 class="title">КОСМИЧЕСКИЙ<br>СТРЕЛОК</h1>
+    <div id="modeSelect"></div>
+    <p class="hint" id="modeHint"></p>
+    <button id="startBtn" class="big">▶ ИГРАТЬ</button>
+    <p id="startBest"></p>
+    <p class="hint small">Веди пальцем — корабль следует за тобой, стрельба автоматическая.</p>
+  </div>
+
+  <div id="pauseScreen" class="overlay hidden">
+    <h2 class="title">ПАУЗА</h2>
+    <button id="resumeBtn" class="big">▶ Продолжить</button>
+    <button id="pauseRestartBtn">↺ Заново</button>
+    <button id="pauseMenuBtn">🏠 Режимы</button>
+  </div>
+
+  <div id="overScreen" class="overlay hidden">
+    <h2 class="title">ИГРА ОКОНЧЕНА</h2>
+    <p id="finalScore" class="bigtext"></p>
+    <p id="finalBest" class="bigtext"></p>
+    <button id="playAgainBtn" class="big">↺ Заново</button>
+    <button id="menuBtn">🏠 Режимы</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ================== DOM ================== */
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const scoreEl = document.getElementById('scoreEl');
+const levelEl = document.getElementById('levelEl');
+const timeEl  = document.getElementById('timeEl');
+const livesEl = document.getElementById('livesEl');
+const soundBtn = document.getElementById('soundBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const restartBtn = document.getElementById('restartBtn');
+const startScreen = document.getElementById('startScreen');
+const startBtn = document.getElementById('startBtn');
+const startBest = document.getElementById('startBest');
+const pauseScreen = document.getElementById('pauseScreen');
+const resumeBtn = document.getElementById('resumeBtn');
+const pauseRestartBtn = document.getElementById('pauseRestartBtn');
+const overScreen = document.getElementById('overScreen');
+const finalScore = document.getElementById('finalScore');
+const finalBest = document.getElementById('finalBest');
+const playAgainBtn = document.getElementById('playAgainBtn');
+const modeSelect = document.getElementById('modeSelect');
+const modeHint = document.getElementById('modeHint');
+const menuBtn = document.getElementById('menuBtn');
+const pauseMenuBtn = document.getElementById('pauseMenuBtn');
+
+/* ================== Константы ================== */
+const GAME_TIME = 60;
+const MAX_LIVES = 3;
+const SHIP_R = 20;
+const SHIELD_DUR = 5;
+const TRIPLE_DUR = 8;
+const INVULN_DUR = 2;
+const BULLET_SPEED = 560;
+
+/* ================== Режимы игры ================== */
+const MODES = {
+  classic: { label: 'Классика',     desc: '60 секунд, бонусы включены',            timed: true,  bonuses: true,  scoreMult: 1,  rockRate: 1,    speedMult: 1 },
+  endless: { label: 'Бесконечная',  desc: 'Без таймера, пока есть жизни',         timed: false, bonuses: true,  scoreMult: 1,  rockRate: 1,    speedMult: 1 },
+  hard:    { label: 'Сложная',      desc: 'Больше камней, выше скорость, ×2 очка', timed: true,  bonuses: true,  scoreMult: 2,  rockRate: 0.55, speedMult: 1.5 },
+  nobonus: { label: 'Без бонусов',  desc: 'Только камни и 3 жизни, честный рекорд', timed: true,  bonuses: false, scoreMult: 1,  rockRate: 1,    speedMult: 1 }
+};
+const MODE_ORDER = ['classic', 'endless', 'hard', 'nobonus'];
+
+function bestKey(id) { return 'spaceshoot_best_' + id; }
+function getBest(id) { return parseInt(localStorage.getItem(bestKey(id)) || '0', 10) || 0; }
+function setBest(id, v) { localStorage.setItem(bestKey(id), String(v)); }
+
+/* ================== Состояние ================== */
+let W = 0, H = 0, dpr = 1;
+let state = 'start'; // start | playing | paused | over
+let mode = 'classic';
+let soundEnabled = (localStorage.getItem('spaceshoot_sound') || 'on') === 'on';
+
+let ship = null;
+let rocks = [], bullets = [], bonuses = [], particles = [], stars = [];
+let score = 0, level = 1, lives = MAX_LIVES, timeLeft = GAME_TIME;
+let fireCd = 0, rockCd = 0, bonusCd = 0;
+let shieldTimer = 0, tripleTimer = 0, invulnTimer = 0;
+let shipFlash = 0, damageFlash = 0, shake = 0;
+let levelFlash = 0, levelFlashText = '';
+let bonusFlash = null;
+let targetX = 0, targetY = 0, tracking = false;
+let keys = {};
+let nowSec = 0, lastTime = 0;
+
+/* ================== Аудио (Web Audio) ================== */
+let audioCtx = null, masterGain = null, musicGain = null, noiseBuffer = null;
+
+function initAudio() {
+  if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.9;
+  masterGain.connect(audioCtx.destination);
+  musicGain = audioCtx.createGain();
+  musicGain.gain.value = soundEnabled ? 0.5 : 0;
+  musicGain.connect(masterGain);
+  noiseBuffer = makeNoiseBuffer();
+  nextChordTime = audioCtx.currentTime + 0.1;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function makeNoiseBuffer() {
+  const len = Math.floor(audioCtx.sampleRate * 1);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  return buf;
+}
+
+function okAudio() { return audioCtx && soundEnabled; }
+
+function sfx(freq, dur, type, vol, slideTo, delay) {
+  const t0 = audioCtx.currentTime + (delay || 0);
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t0);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0001, vol), t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(masterGain);
+  o.start(t0); o.stop(t0 + dur + 0.05);
+}
+
+function sfxNoise(dur, vol, freq) {
+  const t0 = audioCtx.currentTime;
+  const src = audioCtx.createBufferSource();
+  src.buffer = noiseBuffer;
+  const f = audioCtx.createBiquadFilter();
+  f.type = 'lowpass'; f.frequency.value = freq;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(t0); src.stop(t0 + dur + 0.05);
+}
+
+function sfxShoot()   { if (!okAudio()) return; sfx(760, 0.08, 'square', 0.05, 220); }
+function sfxHit()     { if (!okAudio()) return; sfxNoise(0.18, 0.12, 900); sfx(180, 0.15, 'sawtooth', 0.10, 70); }
+function sfxLoseLife(){ if (!okAudio()) return; sfx(320, 0.5, 'sawtooth', 0.22, 60); sfxNoise(0.3, 0.12, 420); }
+function sfxBonus()   { if (!okAudio()) return; sfx(520, 0.1, 'triangle', 0.14, 880); sfx(880, 0.12, 'triangle', 0.10, 1200, 0.09); }
+function sfxLevel()   { if (!okAudio()) return; sfx(440, 0.1, 'triangle', 0.12, 660); sfx(660, 0.12, 'triangle', 0.10, 880, 0.1); }
+function sfxFinale()  { if (!okAudio()) return; [220, 261.63, 329.63].forEach((f, i) => sfx(f, 0.8, 'sine', 0.12, null, i * 0.1)); sfxNoise(0.6, 0.06, 300); }
+
+/* ================== Фоновая музыка ================== */
+const CHORD_DUR = 2.4;
+const CHORDS = [
+  { root: 146.83, pad: [146.83, 174.61, 220.0] },  // Dm
+  { root: 116.54, pad: [116.54, 146.83, 174.61] }, // Bb
+  { root: 174.61, pad: [174.61, 220.0, 261.63] },  // F
+  { root: 130.81, pad: [130.81, 164.81, 196.0] }   // C
+];
+let nextChordTime = 0, chordIdx = 0;
+
+function musicNote(freq, t, dur, type, vol, filterFreq) {
+  const o = audioCtx.createOscillator();
+  o.type = type; o.frequency.value = freq;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + dur * 0.4);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur * 0.95);
+  if (filterFreq) {
+    const f = audioCtx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = filterFreq; f.Q.value = 0.7;
+    o.connect(f); f.connect(g);
+  } else {
+    o.connect(g);
+  }
+  g.connect(musicGain);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+
+function scheduleChord(i, t) {
+  const c = CHORDS[i];
+  musicNote(c.root / 2, t, CHORD_DUR, 'sine', 0.14);           // низкий бас
+  musicNote(c.root,     t, CHORD_DUR, 'triangle', 0.09);        // слышимый бас
+  for (const n of c.pad) musicNote(n, t, CHORD_DUR, 'sawtooth', 0.03, 900); // аккорд
+  c.pad.forEach((n, k) => musicNote(n * 2, t + k * 0.55, 0.9, 'triangle', 0.045)); // подъём
+}
+
+function scheduleMusic() {
+  if (!audioCtx || !soundEnabled) return;
+  const horizon = audioCtx.currentTime + 0.6;
+  while (nextChordTime < horizon) {
+    scheduleChord(chordIdx, nextChordTime);
+    nextChordTime += CHORD_DUR;
+    chordIdx = (chordIdx + 1) % CHORDS.length;
+  }
+}
+setInterval(scheduleMusic, 100);
+
+function setSound(on) {
+  soundEnabled = on;
+  localStorage.setItem('spaceshoot_sound', on ? 'on' : 'off');
+  if (on) initAudio();
+  if (musicGain && audioCtx) musicGain.gain.setTargetAtTime(on ? 0.5 : 0, audioCtx.currentTime, 0.1);
+  updateSoundButton();
+}
+
+function updateSoundButton() {
+  soundBtn.textContent = soundEnabled ? '🔊 Звук вкл' : '🔇 Звук выкл';
+}
+
+/* ================== Помощники ================== */
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function show(el, v) { el.classList.toggle('hidden', !v); }
+
+function makeStars() {
+  stars = [];
+  const n = Math.floor(W * H / 9000);
+  for (let i = 0; i < n; i++) {
+    const layer = Math.random();
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      size: layer < 0.3 ? 1 : (layer < 0.8 ? 2 : 3),
+      speed: 12 + layer * 46,
+      a: 0.3 + layer * 0.6
+    });
+  }
+}
+
+function rockPoints(r) {
+  const base = r.radius >= 26 ? 1 : (r.radius >= 18 ? 2 : 3);
+  return base * MODES[mode].scoreMult;
+}
+
+/* ================== Игровые действия ================== */
+function startGame() {
+  const m = MODES[mode];
+  score = 0; level = 1; lives = m.lives; timeLeft = m.timed ? GAME_TIME : 0;
+  rocks = []; bullets = []; bonuses = []; particles = [];
+  ship = { x: W / 2, y: Math.max(H - 90, 40), r: SHIP_R };
+  targetX = ship.x; targetY = ship.y; tracking = false;
+  fireCd = 0; rockCd = 1; bonusCd = m.bonuses ? 5 : 1e9;
+  shieldTimer = 0; tripleTimer = 0; invulnTimer = 0;
+  shipFlash = 0; damageFlash = 0; shake = 0;
+  levelFlash = 0; bonusFlash = null;
+  state = 'playing';
+  show(hud, true); show(controls, true);
+  show(startScreen, false); show(pauseScreen, false); show(overScreen, false);
+  updateHUD();
+}
+
+function pauseGame() {
+  if (state !== 'playing') return;
+  state = 'paused';
+  show(pauseScreen, true);
+}
+
+function resumeGame() {
+  if (state !== 'paused') return;
+  state = 'playing';
+  lastTime = 0;
+  show(pauseScreen, false);
+}
+
+function endGame() {
+  if (state === 'over') return;
+  state = 'over';
+  tracking = false;
+  const m = MODES[mode];
+  const prev = getBest(mode);
+  const newBest = score > prev;
+  if (newBest) setBest(mode, score);
+  finalScore.textContent = m.label + ' · Счёт: ' + score;
+  finalBest.textContent = newBest ? '🏆 Новый рекорд: ' + score : 'Рекорд: ' + prev;
+  show(hud, false); show(controls, false);
+  show(startScreen, false); show(pauseScreen, false); show(overScreen, true);
+  sfxFinale();
+}
+
+function addPoints(n) {
+  score += n;
+  const newLevel = Math.floor(score / 20) + 1;
+  if (newLevel > level) {
+    level = newLevel;
+    levelFlash = 1.5;
+    levelFlashText = 'УРОВЕНЬ ' + level + '!';
+    sfxLevel();
+  }
+}
+
+function loseLife() {
+  if (state !== 'playing') return;
+  lives--;
+  invulnTimer = INVULN_DUR;
+  shipFlash = 0.5;
+  damageFlash = 0.5;
+  shake = 0.5;
+  sfxLoseLife();
+  updateHUD();
+  if (lives <= 0) endGame();
+}
+
+function applyBonus(type) {
+  if (type === 'shield') shieldTimer = SHIELD_DUR;
+  else if (type === 'triple') tripleTimer = TRIPLE_DUR;
+  else if (type === 'life') lives = Math.min(MAX_LIVES, lives + 1);
+  sfxBonus();
+  const label = type === 'shield' ? 'ЩИТ' : (type === 'triple' ? 'ТРОЙНОЙ ВЫСТРЕЛ' : '+1 ЖИЗНЬ');
+  bonusFlash = { text: label, life: 1.2 };
+}
+
+function fire() {
+  fireCd = Math.max(0.12, 0.28 - (level - 1) * 0.018);
+  if (tripleTimer > 0) {
+    for (const off of [-16, 0, 16]) {
+      bullets.push({ x: ship.x + off, y: ship.y - 22, vx: off * 6 });
+    }
+  } else {
+    bullets.push({ x: ship.x, y: ship.y - 22, vx: 0 });
+  }
+  sfxShoot();
+}
+
+function spawnRock() {
+  const m = MODES[mode];
+  rockCd = Math.max(0.2, 1.15 - (level - 1) * 0.09) * m.rockRate + Math.random() * 0.4 * m.rockRate;
+  const radius = 12 + Math.random() * 20;
+  const verts = 7 + Math.floor(Math.random() * 4);
+  const jag = [];
+  for (let i = 0; i < verts; i++) jag.push(0.75 + Math.random() * 0.5);
+  const speed = clamp((100 + (level - 1) * 18) * m.speedMult * (30 / radius), 70, 430);
+  rocks.push({
+    x: 30 + Math.random() * (W - 60), y: -40,
+    radius, verts, jag,
+    rot: Math.random() * 6.28, rotSpeed: (Math.random() - 0.5) * 2.4,
+    speed, vx: (Math.random() - 0.5) * 30
+  });
+}
+
+function spawnBonus() {
+  bonusCd = 6 + Math.random() * 5;
+  const w = Math.random();
+  const type = w < 0.4 ? 'shield' : (w < 0.8 ? 'triple' : 'life');
+  bonuses.push({ x: 30 + Math.random() * (W - 60), y: -30, type, speed: 95, r: 16 });
+}
+
+function explode(x, y, radius, kind) {
+  const n = kind === 'rock' ? 12 : 9;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28;
+    const sp = 40 + Math.random() * 170;
+    particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      life: 0.35 + Math.random() * 0.4, maxLife: 0.75,
+      size: 2 + Math.random() * 3,
+      color: kind === 'shield' ? '#7cf' : (Math.random() < 0.5 ? '#ffb15e' : '#e8f6ff')
+    });
+  }
+}
+
+/* ================== Столкновения ================== */
+function handleCollisions() {
+  // пули × камни
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    let hit = false;
+    for (let j = rocks.length - 1; j >= 0; j--) {
+      const r = rocks[j];
+      const dx = b.x - r.x, dy = b.y - r.y;
+      const rr = r.radius + 4;
+      if (dx * dx + dy * dy < rr * rr) {
+        rocks.splice(j, 1);
+        addPoints(rockPoints(r));
+        explode(r.x, r.y, r.radius, 'rock');
+        sfxHit();
+        hit = true;
+        break;
+      }
+    }
+    if (hit) bullets.splice(i, 1);
+  }
+  // камни × корабль
+  for (let j = rocks.length - 1; j >= 0; j--) {
+    const r = rocks[j];
+    const dx = ship.x - r.x, dy = ship.y - r.y;
+    const rr = ship.r + r.radius;
+    if (dx * dx + dy * dy < rr * rr) {
+      if (shieldTimer > 0) {
+        rocks.splice(j, 1);
+        explode(r.x, r.y, r.radius, 'shield');
+        sfxHit();
+      } else if (invulnTimer <= 0) {
+        rocks.splice(j, 1);
+        explode(r.x, r.y, r.radius, 'rock');
+        loseLife();
+      }
+    }
+  }
+  // бонусы × корабль
+  for (let i = bonuses.length - 1; i >= 0; i--) {
+    const b = bonuses[i];
+    const dx = ship.x - b.x, dy = ship.y - b.y;
+    const rr = ship.r + b.r;
+    if (dx * dx + dy * dy < rr * rr) {
+      bonuses.splice(i, 1);
+      applyBonus(b.type);
+    }
+  }
+}
+
+/* ================== Обновление ================== */
+function update(dt) {
+  const m = MODES[mode];
+  if (m.timed) {
+    timeLeft -= dt;
+    if (timeLeft <= 0) { timeLeft = 0; endGame(); return; }
+  }
+
+  // клавиатура (необязательно, для ПК)
+  let kx = 0, ky = 0;
+  if (keys['ArrowLeft'] || keys['a']) kx -= 1;
+  if (keys['ArrowRight'] || keys['d']) kx += 1;
+  if (keys['ArrowUp'] || keys['w']) ky -= 1;
+  if (keys['ArrowDown'] || keys['s']) ky += 1;
+  if (kx || ky) {
+    targetX = ship.x + kx * 360 * dt;
+    targetY = ship.y + ky * 360 * dt;
+  }
+  targetX = clamp(targetX, ship.r, W - ship.r);
+  targetY = clamp(targetY, ship.r, H - ship.r);
+
+  // плавное следование корабля
+  ship.x += (targetX - ship.x) * Math.min(1, dt * 14);
+  ship.y += (targetY - ship.y) * Math.min(1, dt * 14);
+
+  // таймеры
+  fireCd -= dt; if (fireCd <= 0) fire();
+  rockCd -= dt; if (rockCd <= 0) spawnRock();
+  if (MODES[mode].bonuses) { bonusCd -= dt; if (bonusCd <= 0) spawnBonus(); }
+  if (shieldTimer > 0) shieldTimer -= dt;
+  if (tripleTimer > 0) tripleTimer -= dt;
+  if (invulnTimer > 0) invulnTimer -= dt;
+  if (shipFlash > 0) shipFlash -= dt;
+  if (damageFlash > 0) damageFlash -= dt;
+  if (levelFlash > 0) levelFlash -= dt;
+  if (bonusFlash) { bonusFlash.life -= dt; if (bonusFlash.life <= 0) bonusFlash = null; }
+  if (shake > 0) shake -= dt;
+
+  // звёзды
+  for (const s of stars) {
+    s.y += s.speed * dt;
+    if (s.y > H) { s.y = -2; s.x = Math.random() * W; }
+  }
+
+  // камни
+  for (let i = rocks.length - 1; i >= 0; i--) {
+    const r = rocks[i];
+    r.y += r.speed * dt; r.x += r.vx * dt; r.rot += r.rotSpeed * dt;
+    if (r.x < -r.radius) r.x = W + r.radius; else if (r.x > W + r.radius) r.x = -r.radius;
+    if (r.y > H + r.radius + 40) rocks.splice(i, 1);
+  }
+  // пули
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.y -= BULLET_SPEED * dt; b.x += b.vx * dt;
+    if (b.y < -20) bullets.splice(i, 1);
+  }
+  // бонусы
+  for (let i = bonuses.length - 1; i >= 0; i--) {
+    const b = bonuses[i];
+    b.y += b.speed * dt;
+    if (b.y > H + 30) bonuses.splice(i, 1);
+  }
+  // частицы
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 220 * dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  handleCollisions();
+  updateHUD();
+}
+
+function updateHUD() {
+  scoreEl.textContent = 'СЧЁТ ' + score;
+  levelEl.textContent = 'Ур. ' + level;
+  timeEl.textContent = MODES[mode].timed ? Math.ceil(timeLeft) : '∞';
+  let h = '';
+  for (let i = 0; i < MAX_LIVES; i++) h += (i < lives ? '♥' : '♡');
+  livesEl.textContent = h;
+}
+
+/* ================== Отрисовка ================== */
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#05060f';
+  ctx.fillRect(0, 0, W, H);
+
+  // звёзды
+  ctx.fillStyle = '#cfe3ff';
+  for (const s of stars) { ctx.globalAlpha = s.a; ctx.fillRect(s.x, s.y, s.size, s.size); }
+  ctx.globalAlpha = 1;
+
+  ctx.save();
+  if (shake > 0) {
+    const m = shake * 14;
+    ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
+  }
+
+  for (const b of bonuses) drawBonus(b);
+  for (const r of rocks) drawRock(r);
+  for (const b of bullets) drawBullet(b);
+  if (state !== 'over') drawShip();
+  if (shieldTimer > 0) drawShield();
+
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 6.2832); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  if (damageFlash > 0) {
+    ctx.fillStyle = 'rgba(255,45,45,' + (damageFlash * 0.45).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (levelFlash > 0) drawCenterText(levelFlashText, levelFlash);
+  if (bonusFlash) drawShipText(bonusFlash.text, Math.min(1, bonusFlash.life));
+}
+
+function drawShip() {
+  const blink = invulnTimer > 0 && Math.floor(nowSec * 12) % 2 === 0;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  if (blink) ctx.globalAlpha = 0.25;
+
+  // пламя
+  const fl = 7 + Math.random() * 9;
+  ctx.fillStyle = shipFlash > 0 ? '#fff' : '#ffb347';
+  ctx.beginPath(); ctx.moveTo(-5, 13); ctx.lineTo(0, 13 + fl); ctx.lineTo(5, 13); ctx.closePath(); ctx.fill();
+  // корпус
+  ctx.fillStyle = shipFlash > 0 ? '#fff' : '#53d7ff';
+  ctx.strokeStyle = '#aef4ff'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -22);
+  ctx.lineTo(13, 14);
+  ctx.lineTo(6, 8);
+  ctx.lineTo(-6, 8);
+  ctx.lineTo(-13, 14);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // кабина
+  ctx.fillStyle = '#0a1f3d';
+  ctx.beginPath(); ctx.arc(0, -4, 4, 0, 6.2832); ctx.fill();
+
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawRock(r) {
+  ctx.save();
+  ctx.translate(r.x, r.y); ctx.rotate(r.rot);
+  ctx.beginPath();
+  for (let i = 0; i < r.verts; i++) {
+    const a = i / r.verts * 6.2832;
+    const rr = r.radius * r.jag[i];
+    const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const g = ctx.createRadialGradient(-r.radius * 0.3, -r.radius * 0.3, r.radius * 0.1, 0, 0, r.radius);
+  g.addColorStop(0, '#7a7f96'); g.addColorStop(1, '#3a3f52');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = '#9aa0b8'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
+
+function drawBullet(b) {
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.fillStyle = '#7ef';
+  ctx.shadowColor = '#7ef'; ctx.shadowBlur = 6;
+  ctx.fillRect(-2.5, -10, 5, 14);
+  ctx.restore();
+}
+
+function drawShield() {
+  ctx.save();
+  ctx.globalAlpha = 0.12;
+  ctx.fillStyle = '#53d7ff';
+  ctx.beginPath(); ctx.arc(ship.x, ship.y, ship.r + 13, 0, 6.2832); ctx.fill();
+  ctx.globalAlpha = 0.35 + 0.12 * Math.sin(nowSec * 6);
+  ctx.strokeStyle = '#53d7ff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(ship.x, ship.y, ship.r + 13, 0, 6.2832); ctx.stroke();
+  ctx.restore();
+}
+
+function drawBonus(b) {
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  const pulse = 1 + 0.1 * Math.sin(nowSec * 5);
+  ctx.scale(pulse, pulse);
+  let col = '#53d7ff';
+  if (b.type === 'triple') col = '#ffb347';
+  else if (b.type === 'life') col = '#7fff8a';
+  ctx.fillStyle = col; ctx.globalAlpha = 0.25;
+  ctx.beginPath(); ctx.arc(0, 0, b.r + 6, 0, 6.2832); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+
+  ctx.fillStyle = col;
+  if (b.type === 'shield') {
+    ctx.beginPath();
+    ctx.moveTo(0, -8); ctx.lineTo(7, -5); ctx.lineTo(7, 2);
+    ctx.quadraticCurveTo(7, 8, 0, 11); ctx.quadraticCurveTo(-7, 8, -7, 2); ctx.lineTo(-7, -5);
+    ctx.closePath(); ctx.fill();
+  } else if (b.type === 'triple') {
+    for (const ox of [-7, 0, 7]) { ctx.beginPath(); ctx.arc(ox, 0, 2.2, 0, 6.2832); ctx.fill(); }
+  } else {
+    ctx.fillRect(-2, -6, 4, 12); ctx.fillRect(-6, -2, 12, 4);
+  }
+  ctx.restore();
+}
+
+function drawCenterText(text, life) {
+  const a = Math.min(1, life);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#53d7ff'; ctx.shadowBlur = 14;
+  ctx.fillText(text, W / 2, H * 0.3);
+  ctx.restore();
+}
+
+function drawShipText(text, a) {
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#9ff0ff';
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText(text, ship.x, ship.y - ship.r - 18);
+  ctx.restore();
+}
+
+/* ================== Цикл ================== */
+function loop(ts) {
+  requestAnimationFrame(loop);
+  nowSec = ts / 1000;
+  const dt = lastTime === 0 ? 0 : Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  if (state === 'playing') update(dt);
+  draw();
+}
+
+/* ================== События ================== */
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.floor(W * dpr); cv.height = Math.floor(H * dpr);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (ship) { ship.x = clamp(ship.x, ship.r, W - ship.r); ship.y = clamp(ship.y, ship.r, H - ship.r); }
+}
+
+cv.addEventListener('pointerdown', function (e) {
+  initAudio();
+  targetX = e.clientX; targetY = e.clientY; tracking = true;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+});
+cv.addEventListener('pointermove', function (e) {
+  if (tracking) { targetX = e.clientX; targetY = e.clientY; }
+});
+cv.addEventListener('pointerup', function () { tracking = false; });
+cv.addEventListener('pointercancel', function () { tracking = false; });
+
+window.addEventListener('keydown', function (e) {
+  const k = e.key;
+  if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') e.preventDefault();
+  keys[k] = true;
+  if (k === 'p' || k === 'P' || k === 'Escape') { if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame(); }
+  if (k === 'm' || k === 'M') setSound(!soundEnabled);
+});
+window.addEventListener('keyup', function (e) { keys[e.key] = false; });
+
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden && state === 'playing') pauseGame();
+});
+
+startBtn.addEventListener('click', function () { initAudio(); startGame(); });
+pauseBtn.addEventListener('click', pauseGame);
+restartBtn.addEventListener('click', startGame);
+resumeBtn.addEventListener('click', resumeGame);
+pauseRestartBtn.addEventListener('click', function () { startGame(); });
+playAgainBtn.addEventListener('click', function () { startGame(); });
+soundBtn.addEventListener('click', function () { setSound(!soundEnabled); });
+menuBtn.addEventListener('click', goToMenu);
+pauseMenuBtn.addEventListener('click', goToMenu);
+
+/* ================== Старт ================== */
+/* ================== Выбор режима ================== */
+function buildModeButtons() {
+  modeSelect.innerHTML = '';
+  MODE_ORDER.forEach(id => {
+    const m = MODES[id];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mode-btn';
+    btn.dataset.mode = id;
+    const name = document.createElement('span');
+    name.className = 'mode-name';
+    name.textContent = m.label;
+    const bestEl = document.createElement('span');
+    bestEl.className = 'mode-best';
+    const b = getBest(id);
+    bestEl.textContent = b > 0 ? 'Рекорд ' + b : '—';
+    btn.appendChild(name);
+    btn.appendChild(bestEl);
+    btn.addEventListener('click', function () { selectMode(id); });
+    modeSelect.appendChild(btn);
+  });
+  selectMode(mode);
+}
+
+function selectMode(id) {
+  mode = id;
+  const m = MODES[id];
+  document.querySelectorAll('.mode-btn').forEach(function (b) {
+    b.classList.toggle('sel', b.dataset.mode === id);
+  });
+  modeHint.textContent = m.desc;
+  const b = getBest(id);
+  startBest.textContent = b > 0 ? 'Рекорд: ' + b : 'Рекорда пока нет';
+}
+
+function goToMenu() {
+  state = 'start';
+  tracking = false;
+  buildModeButtons();
+  show(hud, false); show(controls, false);
+  show(startScreen, true); show(pauseScreen, false); show(overScreen, false);
+}
+
+function init() {
+  const legacy = parseInt(localStorage.getItem('spaceshoot_best') || '0', 10) || 0;
+  if (legacy > 0 && getBest('classic') === 0) setBest('classic', legacy);
+
+  resize();
+  makeStars();
+  updateSoundButton();
+  buildModeButtons();
+  ship = { x: W / 2, y: Math.max(H - 90, 40), r: SHIP_R };
+  targetX = ship.x; targetY = ship.y;
+  show(hud, false); show(controls, false);
+  show(startScreen, true); show(pauseScreen, false); show(overScreen, false);
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', function () { resize(); makeStars(); });
+init();
+</script>
+</body>
+</html>
